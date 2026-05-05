@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Neon Tunnel</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  overflow:hidden; background:#000; font-family:'Courier New',monospace; color:#0ff;
+  text-shadow:0 0 5px #0ff; cursor:crosshair;
+}
+canvas{ display:block; }
+.controls{
+  position:absolute; top:20px; left:20px; background:rgba(0,0,0,0.7);
+  padding:12px; border-radius:8px; border:1px solid rgba(0,255,255,0.3);
+  backdrop-filter:blur(4px); z-index:100; user-select:none; width:200px; font-size:12px;
+}
+h2{ margin-bottom:8px; color:#f0f; text-shadow:0 0 8px #f0f; font-size:14px; }
+.control-group{ margin-bottom:8px; }
+label{ display:block; font-size:10px; color:#0ff; margin-bottom:3px; }
+.value-display{ float:right; color:#fff; font-weight:bold; }
+input[type=range]{ width:100%; accent-color:#f0f; }
+.buttons{ display:flex; gap:6px; margin-top:8px; }
+button{
+  flex:1; padding:6px; background:transparent; border:1px solid #0ff; color:#0ff;
+  border-radius:4px; cursor:pointer; font-family:inherit; font-size:10px;
+}
+button:hover{ background:rgba(0,255,255,0.1); }
+.stats{
+  position:absolute; top:20px; right:20px; color:#ff0;
+  text-shadow:0 0 8px #ff0; font-size:12px; background:rgba(0,0,0,0.7);
+  padding:8px; border-radius:6px; border:1px solid rgba(255,255,0,0.3);
+}
+.instructions{
+  position:absolute; bottom:12px; left:50%; transform:translateX(-50%);
+  color:#888; font-size:11px; text-align:center; max-width:500px; pointer-events:none;
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div class="controls">
+<h2>◎ NEON TUNNEL</h2>
+<div class="control-group">
+<label>Speed <span class="value-display" id="speedVal">4.0</span></label>
+<input type="range" id="speed" min="0" max="10" step="0.2" value="4.0">
+</div>
+<div class="control-group">
+<label>Radius <span class="value-display" id="radiusVal">200</span></label>
+<input type="range" id="radius" min="100" max="400" value="200">
+</div>
+<div class="control-group">
+<label>Length Segments <span class="value-display" id="segsVal">40</span></label>
+<input type="range" id="segments" min="10" max="80" value="40">
+</div>
+<div class="control-group">
+<label> Rings <span class="value-display" id="ringsVal">12</span></label>
+<input type="range" id="rings" min="4" max="24" value="12">
+</div>
+<div class="control-group">
+<label>Line Width <span class="value-display" id="lineWVal">2</span></label>
+<input type="range" id="lineWidth" min="1" max="5" value="2">
+</div>
+<div class="control-group">
+<label>Color Speed <span class="value-display" id="colorSpdVal">0.4</span></label>
+<input type="range" id="colorSpeed" min="0" max="1" step="0.05" value="0.4">
+</div>
+<div class="buttons">
+<button id="pauseBtn">Pause</button>
+<button id="resetCamBtn">Reset View</button>
+</div>
+</div>
+
+<div class="stats">
+<div>Z: <span id="zdepth">0</span></div>
+<div>FPS: <span id="fps">60</span></div>
+</div>
+
+<div class="instructions">
+Mouse moves to steer (pan and tilt). Fly through the infinite neon tunnel.
+</div>
+
+<script>
+const canvas=document.getElementById('canvas'); const ctx=canvas.getContext('2d');
+// Controls
+const speedSlider=document.getElementById('speed'); const radiusSlider=document.getElementById('radius');
+const segsSlider=document.getElementById('segments'); const ringsSlider=document.getElementById('rings');
+const lineWSlider=document.getElementById('lineWidth'); const colorSpdSlider=document.getElementById('colorSpeed');
+const pauseBtn=document.getElementById('pauseBtn'); const resetCamBtn=document.getElementById('resetCamBtn');
+const zdepthEl=document.getElementById('zdepth'); const fpsEl=document.getElementById('fps');
+
+function updateDisplays(){
+  document.getElementById('speedVal').textContent=speedSlider.value;
+  document.getElementById('radiusVal').textContent=radiusSlider.value;
+  document.getElementById('segsVal').textContent=segsSlider.value;
+  document.getElementById('ringsVal').textContent=ringsSlider.value;
+  document.getElementById('lineWVal').textContent=lineWSlider.value;
+  document.getElementById('colorSpdVal').textContent=colorSpdSlider.value;
+}
+[speedSlider,radiusSlider,segsSlider,ringsSlider,lineWSlider,colorSpdSlider].forEach(e=>e.addEventListener('input',updateDisplays));
+
+let width,height,halfW,halfH;
+let running=true; let lastTime=0; let frameCount=0; let lastFpsTime=0; let hueCycle=0;
+
+// Camera
+let camZ=0; // depth offset into tunnel
+let camYaw=0; // left/right look (-1..1)
+let camPitch=0; // up/down look (-1..1)
+let targetYaw=0, targetPitch=0;
+
+// Tunnel params
+let tunnelRadius=200; let numSegments=40; let ringSegments=12; // rings per round? Actually number of points per ring
+let speed=4; let lineWidth=2; let colorSpeed=0.4;
+
+function resize(){ width=canvas.width=window.innerWidth; height=canvas.height=window.innerHeight; halfW=width/2; halfH=height/2; }
+window.addEventListener('resize',resize); resize();
+
+// Mouse control
+window.addEventListener('mousemove',e=>{
+  targetYaw = ((e.clientX - halfW) / halfW) * 0.5; // -0.5..0.5
+  targetPitch = ((e.clientY - halfH) / halfH) * 0.5;
+});
+
+// Buttons
+pauseBtn.addEventListener('click',()=>{ running=!running; pauseBtn.textContent=running?'Pause':'Resume'; });
+resetCamBtn.addEventListener('click',()=>{ camZ=0; targetYaw=0; targetPitch=0; });
+
+function drawTunnel(){
+  // Parametric cylinder: x = r * cos(theta), y = r * sin(theta), z = segment distance
+  // We'll draw longitudinal lines and rings
+  // Perspective: scale = fov / z, where z is distance from camera
+  const fov=600;
+
+  const r=parseFloat(radiusSlider.value);
+  const segs=parseInt(segsSlider.value);
+  const rings=parseInt(ringsSlider.value);
+  const baseHue=hueCycle%360;
+
+  // Longitudinal lines (along Z)
+  for(let i=0;i<rings;i++){
+    const theta0 = (i/rings)*Math.PI*2 + camYaw; // yaw rotates entire tunnel
+    const nextTheta = ((i+1)/rings)*Math.PI*2 + camYaw;
+    // Draw curve as line segments along Z
+    ctx.beginPath();
+    let first=true;
+    for(let s=0;s<=segs;s++){
+      const worldZ = camZ + s * 50; // segment spacing 50
+      const relZ = worldZ; // relative to camera at z=0
+      if(relZ<1) continue; // behind camera
+      const scale = fov / relZ;
+      // Apply pitch: vertical offset based on Y of point
+      const x = Math.cos(theta0) * r;
+      const y = Math.sin(theta0) * r;
+      const sx = halfW + (x * scale) + camYaw*50; // yaw shift in screen space? Actually incorporate view rotation
+      const sy = halfH + (y * scale) * (1 - camPitch*0.5) + camPitch*100;
+      if(first){ ctx.moveTo(sx, sy); first=false; }
+      else ctx.lineTo(sx, sy);
+    }
+    const hue=(baseHue + (i/rings)*180)%360;
+    ctx.strokeStyle=`hsla(${hue},100%,60%,0.8)`;
+    ctx.lineWidth=lineWidth;
+    ctx.shadowColor=`hsla(${hue},100%,50%,0.8)`; ctx.shadowBlur=lineWidth*2;
+    ctx.stroke();
+  }
+  ctx.shadowBlur=0;
+
+  // Rings (cross-sections)
+  for(let s=0;s<segs;s+=2){ // skip some for performance
+    const worldZ = camZ + s * 50;
+    const relZ = worldZ;
+    if(relZ<1) continue;
+    const scale = fov / relZ;
+    const hue=(baseHue + (s/segs)*60)%360;
+    ctx.strokeStyle=`hsla(${hue},100%,60%,0.6)`;
+    ctx.lineWidth=lineWidth;
+    ctx.shadowColor=`hsla(${hue},100%,50%,0.6)`; ctx.shadowBlur=lineWidth*2;
+    ctx.beginPath();
+    for(let i=0;i<=rings;i++){
+      const theta = (i/rings)*Math.PI*2 + camYaw;
+      const x = Math.cos(theta) * r;
+      const y = Math.sin(theta) * r;
+      const sx = halfW + (x * scale);
+      const sy = halfH + (y * scale) * (1 - camPitch*0.5) + camPitch*100;
+      if(i===0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath(); ctx.stroke();
+  }
+  ctx.shadowBlur=0;
+}
+
+function animate(timestamp){
+  const delta=timestamp-lastTime||16; lastTime=timestamp;
+  frameCount++;
+  if(timestamp-lastFpsTime>=1000){ fpsEl.textContent=frameCount; zdepthEl.textContent=Math.floor(camZ); frameCount=0; lastFpsTime=timestamp; }
+  if(running){
+    // Update params from sliders
+    speed=parseFloat(speedSlider.value);
+    lineWidth=parseFloat(lineWSlider.value);
+    colorSpeed=parseFloat(colorSpdSlider.value);
+    // camZ forward
+    camZ += speed;
+    hueCycle = (hueCycle + colorSpeed*delta*0.01) % 360;
+    // Smooth yaw/pitch
+    camYaw += (targetYaw - camYaw) * 0.05;
+    camPitch += (targetPitch - camPitch) * 0.05;
+    // Render
+    ctx.fillStyle='#000'; ctx.fillRect(0,0,width,height);
+    drawTunnel();
+  }
+  requestAnimationFrame(animate);
+}
+
+updateDisplays(); animate(0);
+</script>
+</body>
+</html>
